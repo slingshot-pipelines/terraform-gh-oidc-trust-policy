@@ -38,6 +38,14 @@ override_data {
 }
 
 override_data {
+  target = data.github_repository.this["other-org/other-repo"]
+  values = {
+    name    = "Other-Repo"
+    repo_id = 99
+  }
+}
+
+override_data {
   target = data.github_repository.this["octocat/hello"]
   values = {
     name    = "Hello"
@@ -45,16 +53,16 @@ override_data {
   }
 }
 
-run "single_repository" {
+run "single_repository_all_refs" {
   command = plan
 
   variables {
-    github_repositories = ["octo-org/octo-repo"]
+    github_repositories = [{ owner = "octo-org", name = "octo-repo" }]
   }
 
   assert {
     condition     = jsonencode(output.subjects) == jsonencode(["repo:octo-org@123456/octo-repo@456789:*"])
-    error_message = "Expected the immutable per-repository subject"
+    error_message = "Without environments, expect the immutable all-refs subject"
   }
 
   # The policy document's JSON is mocked, so assert on the configured statement instead
@@ -79,16 +87,43 @@ run "single_repository" {
   }
 }
 
-run "wildcard_and_user_owner" {
+run "environments_restrict_subjects" {
   command = plan
 
   variables {
-    github_repositories = ["other-org/*", "octocat/hello", "octocat/hello"]
+    github_repositories = [{
+      owner        = "octo-org"
+      name         = "octo-repo"
+      environments = ["prod", "Staging env"]
+    }]
   }
 
   assert {
-    condition     = jsonencode(output.subjects) == jsonencode(["repo:Other-Org@777/*", "repo:octocat@583231/Hello@42:*"])
-    error_message = "Expected canonical casing, owner-wide wildcard, user owner and deduplication"
+    condition = jsonencode(output.subjects) == jsonencode([
+      "repo:octo-org@123456/octo-repo@456789:environment:prod",
+      "repo:octo-org@123456/octo-repo@456789:environment:Staging env",
+    ])
+    error_message = "With environments, only environment subjects are trusted"
+  }
+}
+
+run "mixed_repositories_user_owner_and_dedupe" {
+  command = plan
+
+  variables {
+    github_repositories = [
+      { owner = "other-org", name = "other-repo", environments = ["prod"] },
+      { owner = "octocat", name = "hello" },
+      { owner = "octocat", name = "hello" },
+    ]
+  }
+
+  assert {
+    condition = jsonencode(output.subjects) == jsonencode([
+      "repo:Other-Org@777/Other-Repo@99:environment:prod",
+      "repo:octocat@583231/Hello@42:*",
+    ])
+    error_message = "Expected canonical casing, per-repository environments, user owner and deduplication"
   }
 }
 
@@ -97,7 +132,7 @@ run "explicit_oidc_provider_arn" {
 
   variables {
     oidc_provider_arn   = "arn:aws:iam::999988887777:oidc-provider/token.actions.githubusercontent.com"
-    github_repositories = ["octo-org/octo-repo"]
+    github_repositories = [{ owner = "octo-org", name = "octo-repo" }]
   }
 
   assert {
@@ -114,26 +149,18 @@ run "rejects_empty_list" {
   expect_failures = [var.github_repositories]
 }
 
-run "rejects_missing_repo" {
+run "rejects_wildcard_repository_name" {
   command = plan
   variables {
-    github_repositories = ["octo-org"]
+    github_repositories = [{ owner = "octo-org", name = "*" }]
   }
   expect_failures = [var.github_repositories]
 }
 
-run "rejects_empty_repo" {
+run "rejects_partial_wildcard_name" {
   command = plan
   variables {
-    github_repositories = ["octo-org/"]
-  }
-  expect_failures = [var.github_repositories]
-}
-
-run "rejects_partial_wildcard" {
-  command = plan
-  variables {
-    github_repositories = ["octo-org/octo-*"]
+    github_repositories = [{ owner = "octo-org", name = "octo-*" }]
   }
   expect_failures = [var.github_repositories]
 }
@@ -141,7 +168,31 @@ run "rejects_partial_wildcard" {
 run "rejects_wildcard_owner" {
   command = plan
   variables {
-    github_repositories = ["*/octo-repo"]
+    github_repositories = [{ owner = "*", name = "octo-repo" }]
+  }
+  expect_failures = [var.github_repositories]
+}
+
+run "rejects_empty_owner_and_slug_in_name" {
+  command = plan
+  variables {
+    github_repositories = [{ owner = "", name = "octo-org/octo-repo" }]
+  }
+  expect_failures = [var.github_repositories]
+}
+
+run "rejects_wildcard_environment" {
+  command = plan
+  variables {
+    github_repositories = [{ owner = "octo-org", name = "octo-repo", environments = ["prod-*"] }]
+  }
+  expect_failures = [var.github_repositories]
+}
+
+run "rejects_empty_environment" {
+  command = plan
+  variables {
+    github_repositories = [{ owner = "octo-org", name = "octo-repo", environments = [""] }]
   }
   expect_failures = [var.github_repositories]
 }

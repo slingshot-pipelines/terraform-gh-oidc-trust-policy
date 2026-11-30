@@ -10,8 +10,10 @@ GitHub is moving the OIDC `sub` claim from mutable names (`repo:octo-org/octo-re
 
 This module therefore trusts **only** the immutable format. It looks up the numeric owner ID (`github_rest_api` on `users/<owner>`, which works for users and organizations alike) and repository ID (`github_repository`) with the GitHub provider and matches:
 
-- `repo:<owner>@<owner_id>/<repo>@<repo_id>:*` for each named repository
-- `repo:<owner>@<owner_id>/*` for a repository name of `*` (every repository of the owner)
+- `repo:<owner>@<owner_id>/<repo>@<repo_id>:*` for a repository without `environments` (every ref, pull request and environment)
+- `repo:<owner>@<owner_id>/<repo>@<repo_id>:environment:<environment>` for each of a repository's `environments`
+
+GitHub's AWS guide only documents the name-based environment form (`repo:<owner>/<repo>:environment:<name>`); the immutable form above follows the changelog (IDs added to the repository segment, the rest unchanged). Confirm it with a real deployment before relying on it.
 
 Repositories created, renamed or transferred after 2026-07-15 use the immutable format by default. Older repositories must opt in (organization or repository OIDC settings) before they can assume a role built with this module. Not available on GitHub Enterprise Server.
 
@@ -26,9 +28,10 @@ module "trust_policy" {
   source = "git::https://github.com/slingshot-pipelines/terraform-gh-oidc-trust-policy.git?ref=<tag>"
 
   github_repositories = [
-    "octo-org/octo-repo",
-    "octo-org/another-repo",
-    "octocat/*",
+    # Any ref, pull request or environment
+    { owner = "octo-org", name = "octo-repo" },
+    # Only jobs running in the prod environment
+    { owner = "octo-org", name = "deploy-repo", environments = ["prod"] },
   ]
 }
 
@@ -38,13 +41,21 @@ resource "aws_iam_role" "worker" {
 }
 ```
 
-`github_repositories` is a list of `<owner>/<repo>` slugs, with at least one element. The owner may be an organization or a user. A repo of `*` (`octo-org/*`) trusts every repository of the owner; it is the only wildcard allowed (partial patterns such as `octo-org/octo-*` are rejected).
+`github_repositories` is a list of objects with at least one element:
+
+| Field | Description |
+|-------|-------------|
+| `owner` | Organization or user login that owns the repository |
+| `name` | Repository name. Wildcards (including `*`) are not allowed |
+| `environments` | Optional. When set, only jobs running in one of these [environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) can assume the role. When empty (the default), every ref, pull request and environment of the repository is trusted |
+
+Environment names are matched case-sensitively and cannot contain `*` or `?`. Add protection rules (required reviewers, branch and tag restrictions) to the environments: the trust policy proves which environment a job targets, and protection rules control who can run in it.
 
 ## Requirements
 
 - Terraform >= 1.9, AWS provider >= 5.0, GitHub provider (`integrations/github`) >= 6.0 (configured by the caller)
 - The IAM OIDC identity provider for `token.actions.githubusercontent.com` in the target account. Its ARN is looked up unless `oidc_provider_arn` is set.
-- The assumed role is trusted for every ref and environment of the listed repositories (`:*`). Narrow it in the role or with additional conditions if needed.
+- Repositories without `environments` are trusted for every ref and environment (`:*`). Set `environments` to narrow them.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

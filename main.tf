@@ -1,15 +1,8 @@
 locals {
   oidc_provider_host = "token.actions.githubusercontent.com"
 
-  repositories = [
-    for s in distinct(var.github_repositories) : {
-      owner = split("/", s)[0]
-      name  = split("/", s)[1]
-    }
-  ]
-
-  owners                = toset([for r in local.repositories : r.owner])
-  explicit_repositories = toset([for r in local.repositories : "${r.owner}/${r.name}" if r.name != "*"])
+  owners                = toset([for r in var.github_repositories : r.owner])
+  explicit_repositories = toset([for r in var.github_repositories : "${r.owner}/${r.name}"])
 }
 
 # Works for both users and organizations; the body includes `type`, `id` and `login`
@@ -29,13 +22,18 @@ locals {
   # Canonical login (GitHub's casing, which is what ends up in the token) and numeric ID per owner
   owner_accounts = { for k, d in data.github_rest_api.owner : k => jsondecode(d.body) }
 
-  subjects = distinct([
-    for r in local.repositories : (
-      r.name == "*"
-      ? "repo:${local.owner_accounts[r.owner].login}@${local.owner_accounts[r.owner].id}/*"
-      : "repo:${local.owner_accounts[r.owner].login}@${local.owner_accounts[r.owner].id}/${data.github_repository.this["${r.owner}/${r.name}"].name}@${data.github_repository.this["${r.owner}/${r.name}"].repo_id}:*"
+  repository_bases = {
+    for k in local.explicit_repositories : k => "repo:${local.owner_accounts[split("/", k)[0]].login}@${local.owner_accounts[split("/", k)[0]].id}/${data.github_repository.this[k].name}@${data.github_repository.this[k].repo_id}"
+  }
+
+  # No environments: every ref, pull request and environment. Otherwise only the listed environments
+  subjects = distinct(flatten([
+    for r in var.github_repositories : (
+      length(r.environments) == 0
+      ? ["${local.repository_bases["${r.owner}/${r.name}"]}:*"]
+      : [for e in r.environments : "${local.repository_bases["${r.owner}/${r.name}"]}:environment:${e}"]
     )
-  ])
+  ]))
 }
 
 data "aws_iam_openid_connect_provider" "github" {
