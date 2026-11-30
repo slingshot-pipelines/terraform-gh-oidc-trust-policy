@@ -9,26 +9,23 @@ mock_provider "aws" {
 mock_provider "github" {}
 
 override_data {
-  target = data.github_organization.this["octo-org"]
+  target = data.github_rest_api.owner["octo-org"]
   values = {
-    id    = "123456"
-    login = "octo-org"
+    body = "{\"login\":\"octo-org\",\"id\":123456,\"type\":\"Organization\"}"
   }
 }
 
 override_data {
-  target = data.github_organization.this["other-org"]
+  target = data.github_rest_api.owner["other-org"]
   values = {
-    id    = "777"
-    login = "Other-Org"
+    body = "{\"login\":\"Other-Org\",\"id\":777,\"type\":\"Organization\"}"
   }
 }
 
 override_data {
-  target = data.github_user.this["octocat"]
+  target = data.github_rest_api.owner["octocat"]
   values = {
-    id    = "583231"
-    login = "octocat"
+    body = "{\"login\":\"octocat\",\"id\":583231,\"type\":\"User\"}"
   }
 }
 
@@ -52,10 +49,7 @@ run "single_repository" {
   command = plan
 
   variables {
-    github_repositories = [{
-      owner            = { type = "organization", name = "octo-org" }
-      repository_names = ["octo-repo"]
-    }]
+    github_repositories = ["octo-org/octo-repo"]
   }
 
   assert {
@@ -89,29 +83,12 @@ run "wildcard_and_user_owner" {
   command = plan
 
   variables {
-    github_repositories = [
-      {
-        owner            = { type = "organization", name = "other-org" }
-        repository_names = ["*"]
-      },
-      {
-        owner            = { type = "user", name = "octocat" }
-        repository_names = ["hello"]
-      },
-    ]
-  }
-
-  override_data {
-    target = data.github_repository.this["octocat/hello"]
-    values = {
-      name    = "Hello"
-      repo_id = 42
-    }
+    github_repositories = ["other-org/*", "octocat/hello", "octocat/hello"]
   }
 
   assert {
     condition     = jsonencode(output.subjects) == jsonencode(["repo:Other-Org@777/*", "repo:octocat@583231/Hello@42:*"])
-    error_message = "Expected canonical casing, owner-wide wildcard and user owner"
+    error_message = "Expected canonical casing, owner-wide wildcard, user owner and deduplication"
   }
 }
 
@@ -119,11 +96,8 @@ run "explicit_oidc_provider_arn" {
   command = plan
 
   variables {
-    oidc_provider_arn = "arn:aws:iam::999988887777:oidc-provider/token.actions.githubusercontent.com"
-    github_repositories = [{
-      owner            = { type = "organization", name = "octo-org" }
-      repository_names = ["octo-repo"]
-    }]
+    oidc_provider_arn   = "arn:aws:iam::999988887777:oidc-provider/token.actions.githubusercontent.com"
+    github_repositories = ["octo-org/octo-repo"]
   }
 
   assert {
@@ -140,24 +114,18 @@ run "rejects_empty_list" {
   expect_failures = [var.github_repositories]
 }
 
-run "rejects_empty_repository_names" {
+run "rejects_missing_repo" {
   command = plan
   variables {
-    github_repositories = [{
-      owner            = { type = "organization", name = "octo-org" }
-      repository_names = []
-    }]
+    github_repositories = ["octo-org"]
   }
   expect_failures = [var.github_repositories]
 }
 
-run "rejects_bad_owner_type" {
+run "rejects_empty_repo" {
   command = plan
   variables {
-    github_repositories = [{
-      owner            = { type = "team", name = "octo-org" }
-      repository_names = ["octo-repo"]
-    }]
+    github_repositories = ["octo-org/"]
   }
   expect_failures = [var.github_repositories]
 }
@@ -165,10 +133,15 @@ run "rejects_bad_owner_type" {
 run "rejects_partial_wildcard" {
   command = plan
   variables {
-    github_repositories = [{
-      owner            = { type = "organization", name = "octo-org" }
-      repository_names = ["octo-*"]
-    }]
+    github_repositories = ["octo-org/octo-*"]
+  }
+  expect_failures = [var.github_repositories]
+}
+
+run "rejects_wildcard_owner" {
+  command = plan
+  variables {
+    github_repositories = ["*/octo-repo"]
   }
   expect_failures = [var.github_repositories]
 }

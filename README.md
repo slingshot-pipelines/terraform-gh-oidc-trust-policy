@@ -8,7 +8,7 @@ Used by [slingshot-pipelines](https://slingshot-pipelines.github.io/docs/) compo
 
 GitHub is moving the OIDC `sub` claim from mutable names (`repo:octo-org/octo-repo:ref:refs/heads/main`) to names bound to immutable IDs (`repo:octo-org@123456/octo-repo@456789:ref:refs/heads/main`); see the [changelog](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens/). A name-only trust policy can be satisfied by whoever later registers a recycled organization or repository name.
 
-This module therefore trusts **only** the immutable format. It looks up the numeric owner and repository IDs with the GitHub provider and matches:
+This module therefore trusts **only** the immutable format. It looks up the numeric owner ID (`github_rest_api` on `users/<owner>`, which works for users and organizations alike) and repository ID (`github_repository`) with the GitHub provider and matches:
 
 - `repo:<owner>@<owner_id>/<repo>@<repo_id>:*` for each named repository
 - `repo:<owner>@<owner_id>/*` for a repository name of `*` (every repository of the owner)
@@ -26,14 +26,9 @@ module "trust_policy" {
   source = "git::https://github.com/slingshot-pipelines/terraform-gh-oidc-trust-policy.git?ref=<tag>"
 
   github_repositories = [
-    {
-      owner            = { type = "organization", name = "octo-org" }
-      repository_names = ["octo-repo", "another-repo"]
-    },
-    {
-      owner            = { type = "user", name = "octocat" }
-      repository_names = ["*"]
-    },
+    "octo-org/octo-repo",
+    "octo-org/another-repo",
+    "octocat/*",
   ]
 }
 
@@ -43,7 +38,7 @@ resource "aws_iam_role" "worker" {
 }
 ```
 
-`github_repositories` must contain at least one entry, and each entry at least one repository name. `*` is the only wildcard allowed (partial patterns such as `octo-*` are rejected).
+`github_repositories` is a list of `<owner>/<repo>` slugs, with at least one element. The owner may be an organization or a user. A repo of `*` (`octo-org/*`) trusts every repository of the owner; it is the only wildcard allowed (partial patterns such as `octo-org/octo-*` are rejected).
 
 ## Requirements
 

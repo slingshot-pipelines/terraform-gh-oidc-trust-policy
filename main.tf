@@ -1,28 +1,22 @@
 locals {
   oidc_provider_host = "token.actions.githubusercontent.com"
 
-  organizations = toset([for r in var.github_repositories : r.owner.name if r.owner.type == "organization"])
-  users         = toset([for r in var.github_repositories : r.owner.name if r.owner.type == "user"])
+  repositories = [
+    for s in distinct(var.github_repositories) : {
+      owner = split("/", s)[0]
+      name  = split("/", s)[1]
+    }
+  ]
 
-  repository_pairs = flatten([
-    for r in var.github_repositories : [
-      for n in r.repository_names : { owner = r.owner, name = n }
-    ]
-  ])
-
-  explicit_repositories = toset([for p in local.repository_pairs : "${p.owner.name}/${p.name}" if p.name != "*"])
+  owners                = toset([for r in local.repositories : r.owner])
+  explicit_repositories = toset([for r in local.repositories : "${r.owner}/${r.name}" if r.name != "*"])
 }
 
-data "github_organization" "this" {
-  for_each = local.organizations
+# Works for both users and organizations; the body includes `type`, `id` and `login`
+data "github_rest_api" "owner" {
+  for_each = local.owners
 
-  name = each.key
-}
-
-data "github_user" "this" {
-  for_each = local.users
-
-  username = each.key
+  endpoint = "users/${each.key}"
 }
 
 data "github_repository" "this" {
@@ -33,16 +27,13 @@ data "github_repository" "this" {
 
 locals {
   # Canonical login (GitHub's casing, which is what ends up in the token) and numeric ID per owner
-  owners = merge(
-    { for k, o in data.github_organization.this : "organization/${k}" => { login = o.login, id = o.id } },
-    { for k, u in data.github_user.this : "user/${k}" => { login = u.login, id = u.id } },
-  )
+  owner_accounts = { for k, d in data.github_rest_api.owner : k => jsondecode(d.body) }
 
   subjects = distinct([
-    for p in local.repository_pairs : (
-      p.name == "*"
-      ? "repo:${local.owners["${p.owner.type}/${p.owner.name}"].login}@${local.owners["${p.owner.type}/${p.owner.name}"].id}/*"
-      : "repo:${local.owners["${p.owner.type}/${p.owner.name}"].login}@${local.owners["${p.owner.type}/${p.owner.name}"].id}/${data.github_repository.this["${p.owner.name}/${p.name}"].name}@${data.github_repository.this["${p.owner.name}/${p.name}"].repo_id}:*"
+    for r in local.repositories : (
+      r.name == "*"
+      ? "repo:${local.owner_accounts[r.owner].login}@${local.owner_accounts[r.owner].id}/*"
+      : "repo:${local.owner_accounts[r.owner].login}@${local.owner_accounts[r.owner].id}/${data.github_repository.this["${r.owner}/${r.name}"].name}@${data.github_repository.this["${r.owner}/${r.name}"].repo_id}:*"
     )
   ])
 }
