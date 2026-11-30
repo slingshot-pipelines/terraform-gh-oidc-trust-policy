@@ -72,16 +72,15 @@ No modules.
 |------|------|
 | [aws_iam_openid_connect_provider.github](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_openid_connect_provider) | data source |
 | [aws_iam_policy_document.trust](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
-| [github_organization.this](https://registry.terraform.io/providers/integrations/github/latest/docs/data-sources/organization) | data source |
 | [github_repository.this](https://registry.terraform.io/providers/integrations/github/latest/docs/data-sources/repository) | data source |
-| [github_user.this](https://registry.terraform.io/providers/integrations/github/latest/docs/data-sources/user) | data source |
+| [github_rest_api.owner](https://registry.terraform.io/providers/integrations/github/latest/docs/data-sources/rest_api) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
 | <a name="input_audience"></a> [audience](#input\_audience) | Expected `aud` claim of the OIDC token. `sts.amazonaws.com` is what aws-actions/configure-aws-credentials requests by default | `string` | `"sts.amazonaws.com"` | no |
-| <a name="input_github_repositories"></a> [github\_repositories](#input\_github\_repositories) | GitHub repositories allowed to assume the role, grouped by owner. Each entry has an `owner` (`type` is `organization` or `user`, `name` is its login) and a list of `repository_names`. A repository name may be `*` to trust every repository of that owner.<br/><br/>The numeric owner and repository IDs are looked up with the GitHub provider, and the trust policy matches GitHub's immutable `sub` claim (`repo:<owner>@<owner_id>/<repo>@<repo_id>:*`), so a recycled owner or repository name cannot assume the role. | <pre>list(object({<br/>    owner = object({<br/>      type = string<br/>      name = string<br/>    })<br/>    repository_names = list(string)<br/>  }))</pre> | n/a | yes |
+| <a name="input_github_repositories"></a> [github\_repositories](#input\_github\_repositories) | GitHub repositories allowed to assume the role, as `<owner>/<repo>` slugs. The repository may be `*` to trust every repository of the owner (`<owner>/*`). The owner can be an organization or a user.<br/><br/>The numeric owner and repository IDs are looked up with the GitHub provider, and the trust policy matches GitHub's immutable `sub` claim (`repo:<owner>@<owner_id>/<repo>@<repo_id>:*`), so a recycled owner or repository name cannot assume the role. | `list(string)` | n/a | yes |
 | <a name="input_oidc_provider_arn"></a> [oidc\_provider\_arn](#input\_oidc\_provider\_arn) | ARN of the IAM OIDC identity provider for GitHub Actions (`token.actions.githubusercontent.com`). When null, it is looked up in the current AWS account | `string` | `null` | no |
 
 ## Outputs
